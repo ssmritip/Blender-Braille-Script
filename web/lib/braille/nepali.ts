@@ -1,11 +1,11 @@
-import { Cell, dots } from "./cells";
+import { Cell, UNKNOWN_CELL, dots } from "./cells";
 import {
   NUMBER_SIGN,
+  OnUnknown,
   digitCells,
   englishLetters,
   isAsciiDigit,
   punctuation,
-  unknownCharacter,
 } from "./english";
 
 /**
@@ -111,7 +111,10 @@ const devanagariDigit = (c: string): number | null => {
 const digitValue = (c: string): number | null =>
   isAsciiDigit(c) ? Number(c) : devanagariDigit(c);
 
-export function translateNepaliWord(word: string): Cell[] {
+export function translateNepaliWord(
+  word: string,
+  onUnknown: OnUnknown,
+): Cell[] {
   const text = word.normalize("NFC");
   const cells: Cell[] = [];
 
@@ -148,7 +151,12 @@ export function translateNepaliWord(word: string): Cell[] {
       signs[char] ??
       punctuation[char] ??
       englishLetters[char.toLowerCase()];
-    cells.push(...[cell ?? unknownCharacter(char)].flat());
+    if (cell === undefined) {
+      onUnknown(char);
+      cells.push(UNKNOWN_CELL);
+    } else {
+      cells.push(...[cell].flat());
+    }
     i++;
   }
 

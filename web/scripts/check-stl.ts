@@ -6,7 +6,7 @@
  */
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { generateBraille3DModel, ModelVariant } from "../lib/braille3D";
-import { translateText, wrapLines } from "../lib/braille/translate";
+import { LanguageId, translateText, wrapLines } from "../lib/braille/translate";
 import { Cell, FULL_CELL, dots } from "../lib/braille/cells";
 
 interface Sample {
@@ -15,17 +15,33 @@ interface Sample {
   expectDots?: number;
 }
 
-const text = (t: string) => wrapLines(translateText(t), 40);
+const text = (t: string, lang: LanguageId = "en") =>
+  wrapLines(translateText(t, lang).lines, 40);
 
 const samples: Sample[] = [
   { name: "English 'Tactil.'", lines: text("Tactil."), expectDots: 20 },
-  { name: "Eight backslashes", lines: text("\\\\\\\\\\\\\\\\"), expectDots: 48 },
-  { name: "Custom cells [1-2-5] ⠿", lines: text("[1-2-5] ⠿ [36]"), expectDots: 11 },
-  { name: "Multi-line + wrap", lines: wrapLines(translateText("Hello World 2026\nline two"), 10) },
+  {
+    name: "Eight backslashes",
+    lines: text("\\\\\\\\\\\\\\\\"),
+    expectDots: 48,
+  },
+  {
+    name: "Custom cells [1-2-5] ⠿",
+    lines: text("[1-2-5] ⠿ [36]"),
+    expectDots: 11,
+  },
+  {
+    name: "Multi-line + wrap",
+    lines: wrapLines(translateText("Hello World 2026\nline two").lines, 10),
+  },
   { name: "Nepali", lines: text("नमस्ते क्षमा ज्ञान १२३") },
+  { name: "Spanish '¡Hola, Año!'", lines: text("¡Hola, Año!", "es") },
   {
     name: "Dot keyboard cells",
-    lines: wrapLines([[dots(1), 0, dots(1, 2), FULL_CELL, 0, 0, dots(3, 6)]], 40),
+    lines: wrapLines(
+      [[dots(1), 0, dots(1, 2), FULL_CELL, 0, 0, dots(3, 6)]],
+      40,
+    ),
     expectDots: 11,
   },
 ];
@@ -41,7 +57,8 @@ function analyze(stl: DataView) {
     return vertexId.get(k)!;
   };
   const parent: number[] = [];
-  const find = (a: number): number => (parent[a] === a ? a : (parent[a] = find(parent[a])));
+  const find = (a: number): number =>
+    parent[a] === a ? a : (parent[a] = find(parent[a]));
   const union = (a: number, b: number) => (parent[find(a)] = find(b));
   let volume = 0;
 
@@ -59,7 +76,7 @@ function analyze(stl: DataView) {
       edges.set(k, (edges.get(k) ?? 0) + 1);
     }
     const p = [0, 1, 2].map((n) =>
-      [0, 4, 8].map((d) => stl.getFloat32(base + n * 12 + d, true))
+      [0, 4, 8].map((d) => stl.getFloat32(base + n * 12 + d, true)),
     );
     volume +=
       (p[0][0] * (p[1][1] * p[2][2] - p[1][2] * p[2][1]) -
@@ -87,7 +104,9 @@ for (const sample of samples) {
     model.updateMatrixWorld(true);
     const stl = new STLExporter().parse(model, { binary: true }) as DataView;
     const r = analyze(stl);
-    const dotCount = sample.lines.flat().reduce((n, c) => n + (c.toString(2).split("1").length - 1), 0);
+    const dotCount = sample.lines
+      .flat()
+      .reduce((n, c) => n + (c.toString(2).split("1").length - 1), 0);
     const expectedShells = variant === "standard" ? 1 + dotCount : 1;
     const ok =
       r.openEdges === 0 &&
@@ -99,7 +118,7 @@ for (const sample of samples) {
     console.log(
       `${ok ? "PASS" : "FAIL"}  ${sample.name.padEnd(26)} ${variant.padEnd(11)} ` +
         `dots=${dotCount} tris=${r.triangles} open=${r.openEdges} bad=${r.badEdges} ` +
-        `shells=${r.shells}/${expectedShells} volume=${r.volume.toFixed(1)}mm³`
+        `shells=${r.shells}/${expectedShells} volume=${r.volume.toFixed(1)}mm³`,
     );
   }
 }

@@ -28,7 +28,10 @@ import {
   emptyDotKeyboardState,
 } from "@/lib/braille/dotKeyboard";
 import {
+  LanguageId,
+  getLanguage,
   hasDevanagari,
+  isLanguageId,
   translateText,
   wrapLines,
 } from "@/lib/braille/translate";
@@ -61,6 +64,8 @@ const downloadBlob = (blob: Blob, filename: string) => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
 
+const LANGUAGE_STORAGE_KEY = "tactil-braille-language";
+
 /** Default file name from the typed text: first line, without characters that break file names. */
 const filenameFromText = (text: string) =>
   text
@@ -71,11 +76,33 @@ const filenameFromText = (text: string) =>
 
 export default function HomePage() {
   const [inputMode, setInputMode] = useState<InputMode>("text");
+  const [languageId, setLanguageId] = useState<LanguageId>("en");
   const [text, setText] = useState("Tactil.");
   const [dotKeyboard, setDotKeyboard] = useState<DotKeyboardState>(
     emptyDotKeyboardState,
   );
   const [customCell, setCustomCell] = useState<Cell>(0);
+
+  // Remember the last chosen language (read after mounting to match the server render).
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      if (saved && isLanguageId(saved)) setLanguageId(saved);
+    } catch {
+      // Storage can be blocked; English stays the default.
+    }
+  }, []);
+
+  const changeLanguage = (id: LanguageId) => {
+    setLanguageId(id);
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, id);
+    } catch {
+      // Not saved; the choice still applies to this visit.
+    }
+  };
+
+  const language = getLanguage(languageId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [maxCellsPerLine, setMaxCellsPerLine] = useState(40);
@@ -97,14 +124,26 @@ export default function HomePage() {
   // every keystroke makes typing lag.
   const debouncedText = useDebouncedValue(text, 250);
 
+  const translation = useMemo(
+    () => translateText(debouncedText, languageId),
+    [debouncedText, languageId],
+  );
+  // Each character that could not be converted, once.
+  const unknownCharacters =
+    inputMode === "text"
+      ? translation.unknown.filter(
+          (u, i, all) => all.findIndex((v) => v.char === u.char) === i,
+        )
+      : [];
+
   // Braille cells, wrapped exactly as they will be printed.
   const lines = useMemo(() => {
     const source =
       inputMode === "text"
-        ? translateText(debouncedText)
+        ? translation.lines
         : [dotKeyboardCells(dotKeyboard)];
     return wrapLines(source, params.maxCellsPerLine);
-  }, [inputMode, debouncedText, dotKeyboard, params.maxCellsPerLine]);
+  }, [inputMode, translation, dotKeyboard, params.maxCellsPerLine]);
 
   // The preview always shows the print-ready model; both variants look the same.
   const model = useMemo(() => {
@@ -215,7 +254,7 @@ export default function HomePage() {
                   value: "text",
                   label: "Text",
                   description:
-                    "Type English or Nepali words (or both); they are translated to Braille.",
+                    "Type English, Nepali or Spanish words; they are translated to Braille.",
                 },
                 {
                   value: "dots",
@@ -228,6 +267,33 @@ export default function HomePage() {
 
             {inputMode === "text" ? (
               <div className="flex flex-col gap-3">
+                <ChoiceGroup<LanguageId>
+                  legend="Braille language"
+                  name="braille-language"
+                  value={languageId}
+                  onChange={changeLanguage}
+                  columns={3}
+                  options={[
+                    { value: "en", label: "English" },
+                    {
+                      value: "ne",
+                      label: (
+                        <>
+                          Nepali (<span lang="ne">नेपाली</span>)
+                        </>
+                      ),
+                    },
+                    {
+                      value: "es",
+                      label: (
+                        <>
+                          Spanish (<span lang="es">Español</span>)
+                        </>
+                      ),
+                    },
+                  ]}
+                />
+
                 <div className="flex flex-col gap-2">
                   <Label
                     htmlFor="braille-text"
@@ -238,15 +304,19 @@ export default function HomePage() {
                   <Textarea
                     id="braille-text"
                     ref={textareaRef}
-                    lang={hasDevanagari(text) ? "ne" : "en"}
+                    lang={
+                      languageId === "en" && hasDevanagari(text)
+                        ? "ne"
+                        : language.htmlLang
+                    }
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    placeholder="Type in English or नेपाली..."
+                    placeholder="Type in English, नेपाली or Español..."
                     // Grows with its content (field-sizing), starting at one line.
                     // Browsers without field-sizing get a fixed 4-line box instead.
                     className="p-4 min-h-0 max-h-80 resize-none text-base bg-white dark:bg-gray-800 [@supports_not_(field-sizing:content)]:min-h-28"
                     rows={1}
-                    aria-describedby="braille-text-hint"
+                    aria-describedby="braille-text-hint braille-text-warnings"
                   />
                   <p
                     id="braille-text-hint"
@@ -257,6 +327,20 @@ export default function HomePage() {
                     <kbd className="font-mono font-bold">[1-2-3-4]</kbd> for any
                     cell.
                   </p>
+                  {/* Always rendered so screen readers announce new warnings. */}
+                  <div id="braille-text-warnings" aria-live="polite">
+                    {unknownCharacters.length > 0 && (
+                      <ul className="flex flex-col gap-1 rounded-lg border border-amber-600 bg-amber-50 dark:bg-amber-950 p-3 text-sm sm:text-base text-amber-950 dark:text-amber-100">
+                        {unknownCharacters.map(({ char, language }) => (
+                          <li key={char}>
+                            ‘{char}’ is not in the {language.name} Braille table
+                            and was left blank. Use the custom cell picker to
+                            choose dots for it.
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
 
                 <details className="rounded-lg border bg-white dark:bg-gray-800 p-3">
@@ -299,6 +383,7 @@ export default function HomePage() {
 
             <BraillePreview
               lines={lines}
+              languageName={inputMode === "text" ? language.name : undefined}
               highlightLast={
                 inputMode === "dots" && dotKeyboard.current.length > 0
               }

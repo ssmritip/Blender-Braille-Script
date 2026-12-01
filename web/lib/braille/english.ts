@@ -1,7 +1,9 @@
-import { BLANK_CELL, Cell, dots } from "./cells";
+import { Cell, UNKNOWN_CELL, dots } from "./cells";
 
-export const CAPITAL_SIGN: Cell = dots(6);
 export const NUMBER_SIGN: Cell = dots(3, 4, 5, 6); // Placed before a sequence of digits.
+
+/** Called with each character that has no Braille pattern in the table used. */
+export type OnUnknown = (char: string) => void;
 
 export const englishLetters: { [key: string]: Cell } = {
   a: dots(1),
@@ -63,53 +65,77 @@ export const punctuation: { [key: string]: Cell } = {
   "/": dots(3, 4), // Slash
 };
 
-const isUpper = (c: string) => c >= "A" && c <= "Z";
-const isLower = (c: string) => c >= "a" && c <= "z";
 export const isAsciiDigit = (c: string) => c >= "0" && c <= "9";
 
-export function unknownCharacter(char: string): Cell {
-  console.warn(`Character '${char}' not in Braille map. Using empty cell.`);
-  return BLANK_CELL;
+/** Letters, signs and capital rule of an alphabetic (Latin script) Braille code. */
+export interface LatinBrailleTable {
+  letters: { [key: string]: Cell };
+  punctuation: { [key: string]: Cell };
+  capitalSign: Cell;
+  /** Two capital signs before a word in all capitals (instead of one per letter). */
+  doubleCapitalForAllCaps: boolean;
 }
 
+export const englishTable: LatinBrailleTable = {
+  letters: englishLetters,
+  punctuation,
+  capitalSign: dots(6),
+  doubleCapitalForAllCaps: true,
+};
+
 /**
- * Translates one word (no spaces) to English (uncontracted) Braille cells,
- * adding capital and number indicators.
+ * Translates one word (no spaces) to uncontracted Braille cells with the given
+ * table, adding capital and number indicators.
  */
-export function translateEnglishWord(word: string): Cell[] {
+export function translateLatinWord(
+  word: string,
+  table: LatinBrailleTable,
+  onUnknown: OnUnknown,
+): Cell[] {
   const cells: Cell[] = [];
+  const chars = [...word.normalize("NFC")];
+
+  // A capital is any character whose lowercase form is a letter in the table
+  // (so Ñ and Á count in Spanish).
+  const isUpper = (c: string) =>
+    c !== c.toLowerCase() && table.letters[c.toLowerCase()] !== undefined;
+  const isLower = (c: string) =>
+    c === c.toLowerCase() && table.letters[c] !== undefined;
 
   // A word counts as all-caps when it has 2+ capitals and no lowercase letters.
-  const chars = word.split("");
   const isAllCapsWord =
-    word.length > 1 &&
+    table.doubleCapitalForAllCaps &&
+    chars.length > 1 &&
     chars.every((c) => !isLower(c)) &&
     chars.filter(isUpper).length > 1;
 
   let i = 0;
-  while (i < word.length) {
-    const char = word[i];
+  while (i < chars.length) {
+    const char = chars[i];
 
     if (isUpper(char)) {
       if (i === 0 && isAllCapsWord) {
-        // Two capital signs for an all-caps word
-        cells.push(CAPITAL_SIGN, CAPITAL_SIGN);
+        cells.push(table.capitalSign, table.capitalSign);
       } else if (!isAllCapsWord) {
         // One capital sign for each capital letter
-        cells.push(CAPITAL_SIGN);
+        cells.push(table.capitalSign);
       }
-      cells.push(englishLetters[char.toLowerCase()]);
+      cells.push(table.letters[char.toLowerCase()]);
       i++;
     } else if (isAsciiDigit(char)) {
       cells.push(NUMBER_SIGN);
-      while (i < word.length && isAsciiDigit(word[i])) {
-        cells.push(digitCells[Number(word[i])]);
+      while (i < chars.length && isAsciiDigit(chars[i])) {
+        cells.push(digitCells[Number(chars[i])]);
         i++;
       }
     } else {
-      cells.push(
-        englishLetters[char] ?? punctuation[char] ?? unknownCharacter(char)
-      );
+      const cell = table.letters[char] ?? table.punctuation[char];
+      if (cell === undefined) {
+        onUnknown(char);
+        cells.push(UNKNOWN_CELL);
+      } else {
+        cells.push(cell);
+      }
       i++;
     }
   }
