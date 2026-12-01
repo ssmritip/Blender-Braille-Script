@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "check:stl": "npx -y tsx scripts/check-stl.ts"
+    "check:stl": "npx -y tsx scripts/check-stl.ts",
+    "check:braille": "npx -y tsx scripts/check-braille.ts"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.7",

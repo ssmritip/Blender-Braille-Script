@@ -12,6 +12,14 @@ export type Cell = number;
 export const BLANK_CELL: Cell = 0;
 export const FULL_CELL: Cell = 0b111111; // dots 1-2-3-4-5-6 (⠿)
 
+/**
+ * A blank cell that stands for a character with no Braille pattern. Bit 6 is
+ * outside the six dots, so it prints as a blank cell, but the preview can
+ * highlight it.
+ */
+export const UNKNOWN_CELL: Cell = 0b1000000;
+export const isUnknownCell = (cell: Cell) => cell === UNKNOWN_CELL;
+
 const BRAILLE_UNICODE_START = 0x2800;
 const BRAILLE_UNICODE_END = 0x28ff;
 
@@ -44,7 +52,11 @@ export function cellToUnicode(cell: Cell): string {
 /** Returns the cell for a Unicode Braille character, or null if it is not one. Dots 7/8 are dropped. */
 export function unicodeToCell(char: string): Cell | null {
   const code = char.codePointAt(0);
-  if (code === undefined || code < BRAILLE_UNICODE_START || code > BRAILLE_UNICODE_END) {
+  if (
+    code === undefined ||
+    code < BRAILLE_UNICODE_START ||
+    code > BRAILLE_UNICODE_END
+  ) {
     return null;
   }
   return (code - BRAILLE_UNICODE_START) & FULL_CELL;
