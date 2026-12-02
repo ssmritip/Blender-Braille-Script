@@ -109,14 +109,20 @@ export function translateLatinWord(
     chars.every((c) => !isLower(c)) &&
     chars.filter(isUpper).length > 1;
 
+  let allCapsSignDone = false;
   let i = 0;
   while (i < chars.length) {
     const char = chars[i];
 
     if (isUpper(char)) {
-      if (i === 0 && isAllCapsWord) {
-        cells.push(table.capitalSign, table.capitalSign);
-      } else if (!isAllCapsWord) {
+      if (isAllCapsWord) {
+        // Two capital signs before the first capital, even after a leading
+        // mark such as "(" or "¿".
+        if (!allCapsSignDone) {
+          cells.push(table.capitalSign, table.capitalSign);
+          allCapsSignDone = true;
+        }
+      } else {
         // One capital sign for each capital letter
         cells.push(table.capitalSign);
       }

@@ -6,7 +6,7 @@ import { LatinBrailleTable, englishLetters } from "./english";
  * Braille brief (30 November 2026). Letter by letter, like English here.
  */
 
-/** Spanish capital sign, placed before every capital letter. */
+/** Spanish capital sign: one before a capital letter, two before a word in all capitals. */
 export const SPANISH_CAPITAL_SIGN: Cell = dots(4, 6);
 
 const spanishLetters: { [key: string]: Cell } = {
@@ -45,6 +45,7 @@ export const spanishTable: LatinBrailleTable = {
   letters: spanishLetters,
   punctuation: spanishPunctuation,
   capitalSign: SPANISH_CAPITAL_SIGN,
-  // The source document puts one capital sign before each capital letter.
-  doubleCapitalForAllCaps: false,
+  // A word in all capitals gets two capital signs before it, as in English
+  // (CFC, 2 December 2026, checked by Elia), not one before each letter.
+  doubleCapitalForAllCaps: true,
 };

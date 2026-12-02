@@ -22,7 +22,13 @@ const examples: [LanguageId, string, string][] = [
   ["en", "Tactil.", "6 2345 1 14 2345 24 123 256"],
   // Extra letters and their capitals
   ["es", "ñüáéíóú", "12456 1256 12356 2346 34 346 23456"],
-  ["es", "ÑÜÁÉÍÓÚ", "46 12456 46 1256 46 12356 46 2346 46 34 46 346 46 23456"],
+  ["es", "ÑÜÁÉÍÓÚ", "46 46 12456 1256 12356 2346 34 346 23456"],
+  // A word in all capitals: two capital signs, then the letters
+  ["es", "CFC", "46 46 14 124 14"],
+  ["es", "CFC Nepal", "46 46 14 124 14 - 46 1345 15 1234 1 123"],
+  ["es", "¿CFC?", "26 46 46 14 124 14 26"],
+  ["en", "CFC", "6 6 14 124 14"],
+  ["en", "(CFC)", "235 6 6 14 124 14 356"],
   ["es", '"sí" “no”', "236 234 34 236 - 236 1345 135 236"],
   ["es", "12", "3456 1 12"],
   // Direct cells and mixed scripts still work in Spanish
