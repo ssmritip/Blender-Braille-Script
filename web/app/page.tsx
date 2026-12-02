@@ -15,6 +15,7 @@ import { Braille3DViewer } from "@/components/Braille3DViewer";
 import { BrailleKeyboard } from "@/components/BrailleKeyboard";
 import { BraillePreview } from "@/components/BraillePreview";
 import { ChoiceGroup } from "@/components/ChoiceGroup";
+import { LargePrintGenerator } from "@/components/LargePrintGenerator";
 import { DotGrid } from "@/components/DotGrid";
 import {
   generateBraille3DModel,
@@ -36,6 +37,7 @@ import {
   wrapLines,
 } from "@/lib/braille/translate";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { downloadBlob, filenameFromText } from "@/lib/download";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
@@ -51,28 +53,10 @@ import { Slider } from "@/components/ui/slider";
 import Navbar from "@/components/Navbar";
 import Logo from "@/public/assets/tactil-logo.png";
 
-type InputMode = "text" | "dots";
+type InputMode = "text" | "dots" | "large-print";
 type FileType = "glb" | "gltf" | "stl";
 
-const downloadBlob = (blob: Blob, filename: string) => {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-};
-
 const LANGUAGE_STORAGE_KEY = "tactil-braille-language";
-
-/** Default file name from the typed text: first line, without characters that break file names. */
-const filenameFromText = (text: string) =>
-  text
-    .split("\n")[0]
-    .replace(/[\\/:*?"<>|]/g, "")
-    .trim()
-    .slice(0, 60);
 
 export default function HomePage() {
   const [inputMode, setInputMode] = useState<InputMode>("text");
@@ -238,8 +222,9 @@ export default function HomePage() {
       <Card className="w-full max-w-2xl shadow-none border-0 rounded-3xl bg-transparent mt-20 sm:mt-24">
         <CardHeader>
           <CardDescription className="text-center text-base text-gray-700 dark:text-gray-300">
-            Type text or dot numbers to generate a 3D Braille label. Check the
-            preview, then download the file for 3D printing.
+            Type text or dot numbers to generate a 3D Braille label, or make a
+            large print label for low vision. Check the preview, then download
+            the file for 3D printing.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -249,6 +234,7 @@ export default function HomePage() {
               name="input-mode"
               value={inputMode}
               onChange={setInputMode}
+              columns={3}
               options={[
                 {
                   value: "text",
@@ -262,311 +248,329 @@ export default function HomePage() {
                   description:
                     "Type dot numbers 1–6 to build each cell. Works for any language.",
                 },
+                {
+                  value: "large-print",
+                  label: "Large print (low vision)",
+                  description:
+                    "Raised capital letters on a plate, in two colours for high contrast.",
+                },
               ]}
             />
 
-            {inputMode === "text" ? (
-              <div className="flex flex-col gap-3">
-                <ChoiceGroup<LanguageId>
-                  legend="Braille language"
-                  name="braille-language"
-                  value={languageId}
-                  onChange={changeLanguage}
-                  columns={3}
-                  options={[
-                    { value: "en", label: "English" },
-                    {
-                      value: "ne",
-                      label: (
-                        <>
-                          Nepali (<span lang="ne">नेपाली</span>)
-                        </>
-                      ),
-                    },
-                    {
-                      value: "es",
-                      label: (
-                        <>
-                          Spanish (<span lang="es">Español</span>)
-                        </>
-                      ),
-                    },
-                  ]}
+            {inputMode === "large-print" ? (
+              <LargePrintGenerator />
+            ) : (
+              <>
+                {inputMode === "text" ? (
+                  <div className="flex flex-col gap-3">
+                    <ChoiceGroup<LanguageId>
+                      legend="Braille language"
+                      name="braille-language"
+                      value={languageId}
+                      onChange={changeLanguage}
+                      columns={3}
+                      options={[
+                        { value: "en", label: "English" },
+                        {
+                          value: "ne",
+                          label: (
+                            <>
+                              Nepali (<span lang="ne">नेपाली</span>)
+                            </>
+                          ),
+                        },
+                        {
+                          value: "es",
+                          label: (
+                            <>
+                              Spanish (<span lang="es">Español</span>)
+                            </>
+                          ),
+                        },
+                      ]}
+                    />
+
+                    <div className="flex flex-col gap-2">
+                      <Label
+                        htmlFor="braille-text"
+                        className="text-sm sm:text-base font-semibold"
+                      >
+                        Text
+                      </Label>
+                      <Textarea
+                        id="braille-text"
+                        ref={textareaRef}
+                        lang={
+                          languageId === "en" && hasDevanagari(text)
+                            ? "ne"
+                            : language.htmlLang
+                        }
+                        value={text}
+                        onChange={(e) => setText(e.target.value)}
+                        placeholder="Type in English, नेपाली or Español..."
+                        // Grows with its content (field-sizing), starting at one line.
+                        // Browsers without field-sizing get a fixed 4-line box instead.
+                        className="p-4 min-h-0 max-h-80 resize-none text-base bg-white dark:bg-gray-800 [@supports_not_(field-sizing:content)]:min-h-28"
+                        rows={1}
+                        aria-describedby="braille-text-hint braille-text-warnings"
+                      />
+                      <p
+                        id="braille-text-hint"
+                        className="text-sm text-gray-700 dark:text-gray-300"
+                      >
+                        Type <kbd className="font-mono font-bold">\</kbd> for a
+                        full cell (⠿), or dot numbers in brackets like{" "}
+                        <kbd className="font-mono font-bold">[1-2-3-4]</kbd> for
+                        any cell.
+                      </p>
+                      {/* Always rendered so screen readers announce new warnings. */}
+                      <div id="braille-text-warnings" aria-live="polite">
+                        {unknownCharacters.length > 0 && (
+                          <ul className="flex flex-col gap-1 rounded-lg border border-amber-600 bg-amber-50 dark:bg-amber-950 p-3 text-sm sm:text-base text-amber-950 dark:text-amber-100">
+                            {unknownCharacters.map(({ char, language }) => (
+                              <li key={char}>
+                                ‘{char}’ is not in the {language.name} Braille
+                                table and was left blank. Use the custom cell
+                                picker to choose dots for it.
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+
+                    <details className="rounded-lg border bg-white dark:bg-gray-800 p-3">
+                      <summary className="cursor-pointer font-semibold">
+                        Custom cell picker
+                      </summary>
+                      <div className="mt-3 flex flex-col sm:flex-row items-center sm:items-end gap-4">
+                        <DotGrid
+                          label="Custom cell dots"
+                          cell={customCell}
+                          onToggle={toggleCustomDot}
+                        />
+                        <div className="flex flex-col gap-2">
+                          <p aria-live="polite">
+                            <span aria-hidden="true" className="text-4xl mr-2">
+                              {cellToUnicode(customCell)}
+                            </span>
+                            {describeCell(customCell)}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={customCell === 0}
+                            onClick={() =>
+                              insertAtCursor(cellToUnicode(customCell))
+                            }
+                          >
+                            Insert cell into text
+                          </Button>
+                        </div>
+                      </div>
+                    </details>
+                  </div>
+                ) : (
+                  <BrailleKeyboard
+                    state={dotKeyboard}
+                    onStateChange={setDotKeyboard}
+                  />
+                )}
+
+                <BraillePreview
+                  lines={lines}
+                  languageName={
+                    inputMode === "text" ? language.name : undefined
+                  }
+                  highlightLast={
+                    inputMode === "dots" && dotKeyboard.current.length > 0
+                  }
                 />
 
-                <div className="flex flex-col gap-2">
-                  <Label
-                    htmlFor="braille-text"
-                    className="text-sm sm:text-base font-semibold"
-                  >
-                    Text
-                  </Label>
-                  <Textarea
-                    id="braille-text"
-                    ref={textareaRef}
-                    lang={
-                      languageId === "en" && hasDevanagari(text)
-                        ? "ne"
-                        : language.htmlLang
+                <div
+                  className="w-full h-72 md:h-96 sm:h-84 bg-gray-200 dark:bg-gray-800 rounded-lg overflow-hidden border"
+                  role="img"
+                  aria-label="3D preview of the Braille label. You can rotate and zoom it with a mouse or touch."
+                >
+                  <Suspense
+                    fallback={
+                      <div className="flex items-center justify-center h-full">
+                        Loading 3D Preview...
+                      </div>
                     }
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder="Type in English, नेपाली or Español..."
-                    // Grows with its content (field-sizing), starting at one line.
-                    // Browsers without field-sizing get a fixed 4-line box instead.
-                    className="p-4 min-h-0 max-h-80 resize-none text-base bg-white dark:bg-gray-800 [@supports_not_(field-sizing:content)]:min-h-28"
-                    rows={1}
-                    aria-describedby="braille-text-hint braille-text-warnings"
-                  />
-                  <p
-                    id="braille-text-hint"
-                    className="text-sm text-gray-700 dark:text-gray-300"
                   >
-                    Type <kbd className="font-mono font-bold">\</kbd> for a full
-                    cell (⠿), or dot numbers in brackets like{" "}
-                    <kbd className="font-mono font-bold">[1-2-3-4]</kbd> for any
-                    cell.
-                  </p>
-                  {/* Always rendered so screen readers announce new warnings. */}
-                  <div id="braille-text-warnings" aria-live="polite">
-                    {unknownCharacters.length > 0 && (
-                      <ul className="flex flex-col gap-1 rounded-lg border border-amber-600 bg-amber-50 dark:bg-amber-950 p-3 text-sm sm:text-base text-amber-950 dark:text-amber-100">
-                        {unknownCharacters.map(({ char, language }) => (
-                          <li key={char}>
-                            ‘{char}’ is not in the {language.name} Braille table
-                            and was left blank. Use the custom cell picker to
-                            choose dots for it.
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                    <Braille3DViewer model={model} />
+                  </Suspense>
                 </div>
+                <section
+                  aria-label="Label and file settings"
+                  className="flex flex-col gap-4 rounded-lg border bg-white dark:bg-gray-800 p-4"
+                >
+                  <div className="flex gap-4 items-end">
+                    <div className="flex-1">
+                      <Label className="text-sm sm:text-base font-semibold flex">
+                        <div className="">Maximum Characters Per Line: </div>
+                        <div className="font-medium text-xs sm:text-base">
+                          {maxCellsPerLine} ({(maxCellsPerLine * 7).toFixed(1)}{" "}
+                          units)
+                        </div>
+                      </Label>
+                      <div className="pt-2">
+                        <Slider
+                          value={[maxCellsPerLine]}
+                          onValueChange={(value) =>
+                            setMaxCellsPerLine(value[0] || 40)
+                          }
+                          min={10}
+                          max={100}
+                          step={1}
+                          className="w-full"
+                          aria-label="Maximum characters per line"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="flex-1">
+                        <Label className="text-sm sm:text-base font-semibold flex">
+                          <div className="">Base Height: </div>
+                          <div className="font-medium text-xs sm:text-base">
+                            {baseHeight.toFixed(1)} units
+                          </div>
+                        </Label>
+                        <div className="pt-2">
+                          <Slider
+                            value={[baseHeight]}
+                            onValueChange={(value) =>
+                              setBaseHeight(value[0] || 3.0)
+                            }
+                            min={1.0}
+                            max={10.0}
+                            step={0.1}
+                            className="w-full"
+                            aria-label="Base height"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex-1">
+                        <Label className="text-sm sm:text-base font-semibold flex">
+                          <div className="">Padding X: </div>
+                          <div className="font-medium text-xs sm:text-base">
+                            {paddingX.toFixed(1)} units
+                          </div>
+                        </Label>
+                        <div className="pt-2">
+                          <Slider
+                            value={[paddingX]}
+                            onValueChange={(value) =>
+                              setPaddingX(value[0] || 3.0)
+                            }
+                            min={0.5}
+                            max={10.0}
+                            step={0.1}
+                            className="w-full"
+                            aria-label="Padding X"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex-1">
+                        <Label className="text-sm sm:text-base font-semibold flex">
+                          <div className="">Padding Y: </div>
+                          <div className="font-medium text-xs sm:text-base">
+                            {paddingY.toFixed(1)} units
+                          </div>
+                        </Label>
+                        <div className="pt-2">
+                          <Slider
+                            value={[paddingY]}
+                            onValueChange={(value) =>
+                              setPaddingY(value[0] || 3.0)
+                            }
+                            min={0.5}
+                            max={10.0}
+                            step={0.1}
+                            className="w-full"
+                            aria-label="Padding Y"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex justify-center items-start w-full gap-2">
+                    <div className="flex-1">
+                      <Label
+                        htmlFor="filename"
+                        className="text-sm sm:text-base font-semibold"
+                      >
+                        File Name
+                      </Label>
+                      <Input
+                        id="filename"
+                        type="text"
+                        value={filename}
+                        onChange={(e) => setFilenameOverride(e.target.value)}
+                        placeholder="Filename"
+                        className="text-base w-full"
+                      />
+                    </div>
+                    <div className="flex-1">
+                      <Label
+                        htmlFor="fileType"
+                        className="text-sm sm:text-base font-semibold"
+                      >
+                        Export Format
+                      </Label>
 
-                <details className="rounded-lg border bg-white dark:bg-gray-800 p-3">
-                  <summary className="cursor-pointer font-semibold">
-                    Custom cell picker
-                  </summary>
-                  <div className="mt-3 flex flex-col sm:flex-row items-center sm:items-end gap-4">
-                    <DotGrid
-                      label="Custom cell dots"
-                      cell={customCell}
-                      onToggle={toggleCustomDot}
-                    />
-                    <div className="flex flex-col gap-2">
-                      <p aria-live="polite">
-                        <span aria-hidden="true" className="text-4xl mr-2">
-                          {cellToUnicode(customCell)}
-                        </span>
-                        {describeCell(customCell)}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={customCell === 0}
-                        onClick={() =>
-                          insertAtCursor(cellToUnicode(customCell))
+                      <Select
+                        value={fileType}
+                        onValueChange={(value: string) =>
+                          setFileType(value as FileType)
                         }
                       >
-                        Insert cell into text
-                      </Button>
+                        <SelectTrigger id="fileType" className="w-full">
+                          <SelectValue placeholder="Select format" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="glb">GLB (.glb)</SelectItem>
+                          <SelectItem value="gltf">GLTF (.gltf)</SelectItem>
+                          <SelectItem value="stl">STL (.stl)</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
-                </details>
-              </div>
-            ) : (
-              <BrailleKeyboard
-                state={dotKeyboard}
-                onStateChange={setDotKeyboard}
-              />
-            )}
-
-            <BraillePreview
-              lines={lines}
-              languageName={inputMode === "text" ? language.name : undefined}
-              highlightLast={
-                inputMode === "dots" && dotKeyboard.current.length > 0
-              }
-            />
-
-            <div
-              className="w-full h-72 md:h-96 sm:h-84 bg-gray-200 dark:bg-gray-800 rounded-lg overflow-hidden border"
-              role="img"
-              aria-label="3D preview of the Braille label. You can rotate and zoom it with a mouse or touch."
-            >
-              <Suspense
-                fallback={
-                  <div className="flex items-center justify-center h-full">
-                    Loading 3D Preview...
-                  </div>
-                }
-              >
-                <Braille3DViewer model={model} />
-              </Suspense>
-            </div>
-            <section
-              aria-label="Label and file settings"
-              className="flex flex-col gap-4 rounded-lg border bg-white dark:bg-gray-800 p-4"
-            >
-              <div className="flex gap-4 items-end">
-                <div className="flex-1">
-                  <Label className="text-sm sm:text-base font-semibold flex">
-                    <div className="">Maximum Characters Per Line: </div>
-                    <div className="font-medium text-xs sm:text-base">
-                      {maxCellsPerLine} ({(maxCellsPerLine * 7).toFixed(1)}{" "}
-                      units)
-                    </div>
-                  </Label>
-                  <div className="pt-2">
-                    <Slider
-                      value={[maxCellsPerLine]}
-                      onValueChange={(value) =>
-                        setMaxCellsPerLine(value[0] || 40)
-                      }
-                      min={10}
-                      max={100}
-                      step={1}
-                      className="w-full"
-                      aria-label="Maximum characters per line"
+                  {fileType === "stl" && (
+                    <ChoiceGroup<ModelVariant>
+                      legend="STL type"
+                      name="stl-variant"
+                      value={stlVariant}
+                      onChange={setStlVariant}
+                      options={[
+                        {
+                          value: "print-ready",
+                          label: "Print-ready STL (recommended)",
+                          description:
+                            "One closed, watertight solid. Prints correctly in any slicer.",
+                        },
+                        {
+                          value: "standard",
+                          label: "Standard STL",
+                          description:
+                            "Base and each dot as separate closed parts, like the original generator. Some slicers merge them automatically.",
+                        },
+                      ]}
                     />
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-col gap-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="flex-1">
-                    <Label className="text-sm sm:text-base font-semibold flex">
-                      <div className="">Base Height: </div>
-                      <div className="font-medium text-xs sm:text-base">
-                        {baseHeight.toFixed(1)} units
-                      </div>
-                    </Label>
-                    <div className="pt-2">
-                      <Slider
-                        value={[baseHeight]}
-                        onValueChange={(value) =>
-                          setBaseHeight(value[0] || 3.0)
-                        }
-                        min={1.0}
-                        max={10.0}
-                        step={0.1}
-                        className="w-full"
-                        aria-label="Base height"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex-1">
-                    <Label className="text-sm sm:text-base font-semibold flex">
-                      <div className="">Padding X: </div>
-                      <div className="font-medium text-xs sm:text-base">
-                        {paddingX.toFixed(1)} units
-                      </div>
-                    </Label>
-                    <div className="pt-2">
-                      <Slider
-                        value={[paddingX]}
-                        onValueChange={(value) => setPaddingX(value[0] || 3.0)}
-                        min={0.5}
-                        max={10.0}
-                        step={0.1}
-                        className="w-full"
-                        aria-label="Padding X"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex-1">
-                    <Label className="text-sm sm:text-base font-semibold flex">
-                      <div className="">Padding Y: </div>
-                      <div className="font-medium text-xs sm:text-base">
-                        {paddingY.toFixed(1)} units
-                      </div>
-                    </Label>
-                    <div className="pt-2">
-                      <Slider
-                        value={[paddingY]}
-                        onValueChange={(value) => setPaddingY(value[0] || 3.0)}
-                        min={0.5}
-                        max={10.0}
-                        step={0.1}
-                        className="w-full"
-                        aria-label="Padding Y"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="flex justify-center items-start w-full gap-2">
-                <div className="flex-1">
-                  <Label
-                    htmlFor="filename"
-                    className="text-sm sm:text-base font-semibold"
-                  >
-                    File Name
-                  </Label>
-                  <Input
-                    id="filename"
-                    type="text"
-                    value={filename}
-                    onChange={(e) => setFilenameOverride(e.target.value)}
-                    placeholder="Filename"
-                    className="text-base w-full"
-                  />
-                </div>
-                <div className="flex-1">
-                  <Label
-                    htmlFor="fileType"
-                    className="text-sm sm:text-base font-semibold"
-                  >
-                    Export Format
-                  </Label>
-
-                  <Select
-                    value={fileType}
-                    onValueChange={(value: string) =>
-                      setFileType(value as FileType)
-                    }
-                  >
-                    <SelectTrigger id="fileType" className="w-full">
-                      <SelectValue placeholder="Select format" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="glb">GLB (.glb)</SelectItem>
-                      <SelectItem value="gltf">GLTF (.gltf)</SelectItem>
-                      <SelectItem value="stl">STL (.stl)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              {fileType === "stl" && (
-                <ChoiceGroup<ModelVariant>
-                  legend="STL type"
-                  name="stl-variant"
-                  value={stlVariant}
-                  onChange={setStlVariant}
-                  options={[
-                    {
-                      value: "print-ready",
-                      label: "Print-ready STL (recommended)",
-                      description:
-                        "One closed, watertight solid. Prints correctly in any slicer.",
-                    },
-                    {
-                      value: "standard",
-                      label: "Standard STL",
-                      description:
-                        "Base and each dot as separate closed parts, like the original generator. Some slicers merge them automatically.",
-                    },
-                  ]}
-                />
-              )}
-            </section>
-            <Button onClick={handleExport} size="lg" className="text-base">
-              Download .{fileType.toUpperCase()}
-              {fileType === "stl" &&
-                (stlVariant === "print-ready"
-                  ? " (print-ready)"
-                  : " (standard)")}
-            </Button>
+                  )}
+                </section>
+                <Button onClick={handleExport} size="lg" className="text-base">
+                  Download .{fileType.toUpperCase()}
+                  {fileType === "stl" &&
+                    (stlVariant === "print-ready"
+                      ? " (print-ready)"
+                      : " (standard)")}
+                </Button>
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
