@@ -75,7 +75,9 @@ export interface Mesh {
 }
 
 export interface LargePrintMeshes {
+  /** Letters from the plate's top face up. */
   letters: Mesh;
+  /** The plate as one solid block. */
   plate: Mesh;
   /** Plate and letters as one closed solid, for one-colour printing. */
   onePiece: Mesh;
@@ -407,8 +409,9 @@ class MeshBuilder {
 }
 
 /**
- * Builds closed solids for the label. Letters go from the bed to the top of the
- * letters and fill holes cut through the plate, so the two parts touch but never overlap.
+ * Builds closed solids for the label. The plate is one solid block and the
+ * letters stand on its top face, so a two-colour print changes filament once:
+ * every plate layer in one colour, then every letter layer in the other.
  */
 export function buildLargePrintMeshes(
   layout: LargePrintLayout,
@@ -418,10 +421,13 @@ export function buildLargePrintMeshes(
   const letterTop = settings.plateThickness + settings.letterRaise;
 
   const letters = new MeshBuilder();
-  for (const polygon of layout.letters) letters.prism(polygon, 0, letterTop);
+  for (const polygon of layout.letters)
+    letters.prism(polygon, plateTop, letterTop);
 
   const plate = new MeshBuilder();
-  for (const polygon of layout.plate) plate.prism(polygon, 0, plateTop);
+  if (layout.plate.length > 0) {
+    plate.prism({ outer: layout.plate[0].outer, holes: [] }, 0, plateTop);
+  }
 
   // One piece: a full plate with the letters standing on it. The plate's top face
   // (with letter-shaped holes) shares its hole edges with the letters' walls.
@@ -473,23 +479,19 @@ export function meshesToStl(meshes: Mesh[]): ArrayBuffer {
   return buffer;
 }
 
-export type ColourScheme = "white-on-black" | "black-on-white";
-
-export const LABEL_COLOURS = { black: "#1a1a1a", white: "#f5f5f5" } as const;
-
-export const colourOf = (scheme: ColourScheme, part: "letters" | "plate") =>
-  (scheme === "white-on-black") === (part === "letters")
-    ? LABEL_COLOURS.white
-    : LABEL_COLOURS.black;
+/**
+ * Preview colours only. The file just says which part is filament 1 (plate)
+ * and filament 2 (letters); the real colours are the filaments in the printer.
+ */
+export const LABEL_COLOURS = { plate: "#1a1a1a", letters: "#f5f5f5" } as const;
 
 /**
  * Three.js group for the 3D preview and GLB/GLTF export: the label lying flat
- * (Y up), centred on the origin, with its true colours.
+ * (Y up), centred on the origin, in the preview colours.
  */
 export function largePrintToGroup(
   meshes: LargePrintMeshes,
   layout: LargePrintLayout,
-  scheme: ColourScheme,
 ): THREE.Group {
   const group = new THREE.Group();
   for (const part of ["plate", "letters"] as const) {
@@ -509,7 +511,7 @@ export function largePrintToGroup(
     const mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshStandardMaterial({
-        color: colourOf(scheme, part),
+        color: LABEL_COLOURS[part],
         metalness: 0,
         roughness: 0.8,
       }),

@@ -2,17 +2,15 @@
 
 import { useState } from "react";
 import {
-  ColourScheme,
+  LABEL_COLOURS,
   LargePrintLayout,
   Ring,
-  colourOf,
 } from "@/lib/largePrint";
 import { Button } from "./ui/button";
 
 interface LargePrintPreviewProps {
   layout: LargePrintLayout;
-  scheme: ColourScheme;
-  /** Spoken description, e.g. "Label SINK, 25.1 by 11 millimetres, white letters on black." */
+  /** Spoken description, e.g. "Label SINK, 25.1 by 11 millimetres." */
   description: string;
 }
 
@@ -24,7 +22,6 @@ export const formatMm = (mm: number) => String(Math.round(mm * 10) / 10);
 /** True-colour 2D drawing of the label, drawn to scale from the same outlines as the 3D model. */
 export function LargePrintPreview({
   layout,
-  scheme,
   description,
 }: LargePrintPreviewProps) {
   const [zoomIndex, setZoomIndex] = useState(0);
@@ -102,14 +99,14 @@ export function LargePrintPreview({
             <rect
               width={width}
               height={height}
-              fill={colourOf(scheme, "plate")}
+              fill={LABEL_COLOURS.plate}
               stroke="#6b7280"
               strokeWidth={0.15}
               vectorEffect="non-scaling-stroke"
             />
             <path
               d={lettersPath}
-              fill={colourOf(scheme, "letters")}
+              fill={LABEL_COLOURS.letters}
               fillRule="evenodd"
             />
           </svg>

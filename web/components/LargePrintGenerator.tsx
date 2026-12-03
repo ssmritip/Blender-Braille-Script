@@ -6,7 +6,6 @@ import { zipSync } from "fflate";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { Braille3DViewer } from "@/components/Braille3DViewer";
-import { ChoiceGroup } from "@/components/ChoiceGroup";
 import { LargePrintPreview, formatMm } from "@/components/LargePrintPreview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +21,6 @@ import { Slider } from "@/components/ui/slider";
 import { disposeBraille3DModel } from "@/lib/braille3D";
 import { downloadBlob, filenameFromText } from "@/lib/download";
 import {
-  ColourScheme,
   DEFAULT_LARGE_PRINT_SETTINGS,
   LargePrintSettings,
   MAX_LABEL_LENGTH_MM,
@@ -48,11 +46,6 @@ const FILE_TYPES: {
   { value: "glb", label: "GLB (.glb)", extension: "glb" },
   { value: "gltf", label: "GLTF (.gltf)", extension: "gltf" },
 ];
-
-const SCHEME_NAMES: Record<ColourScheme, string> = {
-  "white-on-black": "white letters on black",
-  "black-on-white": "black letters on white",
-};
 
 /** Advanced settings shown as sliders, all in millimetres. */
 const SLIDERS: {
@@ -83,7 +76,6 @@ const SLIDERS: {
 /** "Large print (low vision)" mode: typed text to a two-colour label with raised capitals. */
 export function LargePrintGenerator() {
   const [text, setText] = useState("Sink");
-  const [scheme, setScheme] = useState<ColourScheme>("white-on-black");
   const [settings, setSettings] = useState<LargePrintSettings>(
     DEFAULT_LARGE_PRINT_SETTINGS,
   );
@@ -120,16 +112,16 @@ export function LargePrintGenerator() {
   const model = useMemo(
     () =>
       layout && meshes
-        ? largePrintToGroup(meshes, layout, scheme)
+        ? largePrintToGroup(meshes, layout)
         : new THREE.Group(),
-    [layout, meshes, scheme],
+    [layout, meshes],
   );
   // Free the GPU resources of a model once it has been replaced.
   useEffect(() => () => disposeBraille3DModel(model), [model]);
 
   const hasLabel = !!layout && layout.width > 0;
   const description = hasLabel
-    ? `Label ${layout.text}, ${formatMm(layout.width)} by ${formatMm(layout.height)} millimetres, ${SCHEME_NAMES[scheme]}.`
+    ? `Label ${layout.text}, ${formatMm(layout.width)} by ${formatMm(layout.height)} millimetres.`
     : "No label yet.";
   const tooLong = hasLabel && layout.width > MAX_LABEL_LENGTH_MM;
 
@@ -142,21 +134,20 @@ export function LargePrintGenerator() {
     const name = filename.trim() || "label";
     try {
       if (fileType === "3mf") {
-        // Filament 1 is black and filament 2 white on CFC's A1; swapping the
-        // colours swaps the filaments.
-        const lettersWhite = scheme === "white-on-black";
+        // Plate on filament 1, letters on filament 2. The colours are the
+        // filaments loaded in the printer, chosen there, not in this file.
         const file = build3MF(layout.text, [
           {
             name: "Letters",
             mesh: meshes.letters,
-            filament: lettersWhite ? 2 : 1,
-            colour: lettersWhite ? "#FFFFFF" : "#000000",
+            filament: 2,
+            colour: "#FFFFFF",
           },
           {
             name: "Plate",
             mesh: meshes.plate,
-            filament: lettersWhite ? 1 : 2,
-            colour: lettersWhite ? "#000000" : "#FFFFFF",
+            filament: 1,
+            colour: "#000000",
           },
         ]);
         downloadBlob(
@@ -261,25 +252,6 @@ export function LargePrintGenerator() {
         </div>
       </div>
 
-      <ChoiceGroup<ColourScheme>
-        legend="Colours"
-        name="large-print-colours"
-        value={scheme}
-        onChange={setScheme}
-        options={[
-          {
-            value: "white-on-black",
-            label: "White letters on black",
-            description:
-              "Recommended. Plate on filament 1, letters on filament 2.",
-          },
-          {
-            value: "black-on-white",
-            label: "Black letters on white",
-            description: "The two filaments swapped.",
-          },
-        ]}
-      />
 
       <p className="sr-only" aria-live="polite">
         {font ? description : ""}
@@ -287,7 +259,6 @@ export function LargePrintGenerator() {
       {layout ? (
         <LargePrintPreview
           layout={layout}
-          scheme={scheme}
           description={description}
         />
       ) : (
@@ -399,6 +370,10 @@ export function LargePrintGenerator() {
           </div>
         </div>
       </section>
+      <p className="text-sm text-gray-700 dark:text-gray-300">
+        The plate prints on filament 1 and the letters on filament 2, so the
+        printer changes colour once. Choose the colours on the printer.
+      </p>
       <Button
         onClick={handleExport}
         size="lg"

@@ -87,6 +87,11 @@ const meshesFrom3MF = (file: Uint8Array) => {
   return { meshes, extruders };
 };
 
+const zRange = (mesh: { positions: number[] }) => {
+  const z = mesh.positions.filter((_, i) => i % 3 === 2);
+  return [Math.min(...z), Math.max(...z)];
+};
+
 for (const sample of samples) {
   const layout = layoutLargePrint(font, sample.text);
   const meshes = buildLargePrintMeshes(layout);
@@ -115,9 +120,9 @@ for (const sample of samples) {
     layout.letters.length,
     `${name} letters`,
   );
-  const plate = closed(meshes.plate, layout.plate.length, `${name} plate`);
+  const plate = closed(meshes.plate, 1, `${name} plate`);
   const onePiece = closed(meshes.onePiece, 1, `${name} one piece`);
-  // Letters (full height) + plate (with holes) fill exactly the one-piece solid.
+  // Letters (above the plate) + plate (solid block) fill exactly the one-piece solid.
   report(
     Math.abs(letters + plate - onePiece) < 1e-3 * onePiece,
     `${name.padEnd(24)} volumes add up: ${letters.toFixed(1)} + ${plate.toFixed(1)} = ${onePiece.toFixed(1)}mm³`,
@@ -134,7 +139,12 @@ for (const sample of samples) {
     `${name.padEnd(24)} 3MF parts=${threeMF.meshes.length} filaments=${threeMF.extruders.join(",")}`,
   );
   closed(threeMF.meshes[0], layout.letters.length, `${name} 3MF letters`);
-  closed(threeMF.meshes[1], layout.plate.length, `${name} 3MF plate`);
+  closed(threeMF.meshes[1], 1, `${name} 3MF plate`);
+  // One filament change: the plate ends where the letters start.
+  report(
+    zRange(meshes.plate)[1] === zRange(meshes.letters)[0],
+    `${name.padEnd(24)} plate z ${zRange(meshes.plate).join("–")}, letters z ${zRange(meshes.letters).join("–")}`,
+  );
 }
 
 process.exit(failed ? 1 : 0);
